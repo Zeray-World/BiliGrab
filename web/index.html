@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BiliGrab</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="bg"></div>
+
+<div id="app">
+  <!-- 标题栏 -->
+  <div id="titlebar">
+    <div class="tb-left pywebview-drag-region">
+      <span class="tb-logo">B</span>
+      <span class="tb-title">BiliGrab - <span id="tb-ver">1.0.0</span> <em>yt-dlp</em></span>
+    </div>
+    <div class="tb-drag pywebview-drag-region"></div>
+    <div class="tb-right">
+      <span id="login-state" class="tb-login">未登录，可能无法下载720P+</span>
+      <a id="login-link" class="tb-link">扫码登录</a>
+      <div class="win-btns">
+        <button class="win-btn" id="btn-min" title="最小化">─</button>
+        <button class="win-btn" id="btn-max" title="最大化">□</button>
+        <button class="win-btn close" id="btn-close" title="关闭">✕</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 导航 + 输入框 -->
+  <div id="topbar">
+    <div class="nav">
+      <button class="nav-tab active" data-page="home">首页</button>
+      <button class="nav-tab" data-page="download">下载管理</button>
+      <button class="nav-tab" data-page="settings">设置</button>
+    </div>
+    <div class="url-wrap">
+      <input id="url-input" type="text" placeholder="请输入 B站 BV/av 号、视频地址或搜索关键词，然后按回车..." autocomplete="off" spellcheck="false">
+      <button id="url-clear" class="url-clear" title="清空">✕</button>
+    </div>
+  </div>
+
+  <!-- 首页 -->
+  <div class="page active" id="page-home">
+    <div id="home-bar">
+      <div class="bar-side">
+        <button class="btn" id="btn-back-home">回到首页</button>
+        <button class="btn" id="btn-dl-cover">下载封面</button>
+      </div>
+      <div class="home-title" id="home-title">BiliGrab · B站视频下载工具</div>
+      <div class="bar-side right">
+        <button class="btn" id="btn-reload">重新加载</button>
+        <button class="btn" id="btn-goto-bili">前往B站</button>
+      </div>
+    </div>
+    <div id="home-body"></div>
+  </div>
+
+  <!-- 下载管理 -->
+  <div class="page" id="page-download">
+    <div class="dl-toolbar">
+      <div class="dl-tabs">
+        <button class="dl-tab active" data-tab="active" id="dl-tab-active">下载中</button>
+        <button class="dl-tab" data-tab="done" id="dl-tab-done">已完成</button>
+      </div>
+      <div class="dl-actions" id="dl-actions"></div>
+    </div>
+    <div id="dl-list"></div>
+  </div>
+
+  <!-- 设置 -->
+  <div class="page" id="page-settings">
+    <div class="set-wrap">
+      <div class="card set-card">
+        <div class="card-title">下载</div>
+        <div class="set-row">
+          <label>下载目录</label>
+          <div class="set-ctl">
+            <input id="set-dir" type="text" readonly>
+            <button class="btn" id="set-pick-dir">选择目录</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <label>同时下载最大任务数</label>
+          <div class="set-ctl"><input id="set-concurrent" type="number" min="1" max="8" step="1"></div>
+        </div>
+        <div class="set-row">
+          <label>默认画质</label>
+          <div class="set-ctl">
+            <select id="set-quality">
+              <option value="1080">1080P</option>
+              <option value="720">720P</option>
+              <option value="480">480P</option>
+              <option value="360">360P</option>
+            </select>
+          </div>
+        </div>
+        <div class="set-row">
+          <label>MP3 音频码率</label>
+          <div class="set-ctl">
+            <select id="set-bitrate">
+              <option value="320">320 kbps</option>
+              <option value="192">192 kbps</option>
+              <option value="128">128 kbps</option>
+            </select>
+          </div>
+        </div>
+        <div class="set-row">
+          <label>视频下载完成后自动打开所在文件夹</label>
+          <div class="set-ctl"><input id="set-open-folder" type="checkbox" class="chk"></div>
+        </div>
+      </div>
+
+      <div class="card set-card">
+        <div class="card-title">外观</div>
+        <div class="set-row">
+          <label>背景图</label>
+          <div class="set-ctl">
+            <button class="btn" id="set-pick-bg">选择图片</button>
+            <button class="btn" id="set-reset-bg">恢复默认</button>
+            <span class="set-hint" id="set-bg-hint"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card set-card">
+        <div class="card-title">账号（登录后可下载 1080P+ / 4K / 大会员画质）</div>
+        <div class="set-row">
+          <label>登录状态</label>
+          <div class="set-ctl">
+            <span id="set-login-text">未登录</span>
+            <button class="btn" id="set-login-btn">扫码登录</button>
+            <button class="btn" id="set-logout-btn">退出登录</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <label>手动填写 SESSDATA</label>
+          <div class="set-ctl">
+            <input id="set-sessdata" type="password" placeholder="浏览器 Cookie 中的 SESSDATA（扫码失败时使用）" autocomplete="off">
+            <button class="btn" id="set-sessdata-save">保存</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card set-card">
+        <div class="card-title">其他</div>
+        <div class="set-row">
+          <label>程序目录</label>
+          <div class="set-ctl">
+            <span class="set-hint" id="set-appdir"></span>
+            <button class="btn" id="set-open-dir">打开目录</button>
+            <button class="btn" id="set-clear-history">清空历史记录</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 扫码登录弹窗 -->
+<div id="modal-qr" class="modal hidden">
+  <div class="modal-panel">
+    <div class="modal-head"><span>扫码登录 B 站</span><button class="modal-close" id="qr-close">✕</button></div>
+    <div class="qr-box"><img id="qr-img" alt=""></div>
+    <div class="qr-status" id="qr-status">正在获取二维码...</div>
+    <div class="qr-tips">打开 B站 App → 我的 → 扫一扫<br>登录后可下载 1080P 及以上画质</div>
+    <button class="btn" id="qr-refresh">刷新二维码</button>
+  </div>
+</div>
+
+<!-- 加载遮罩 -->
+<div id="loading" class="hidden"><div class="spinner"></div><div id="loading-text">解析中...</div></div>
+<div id="toasts"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
