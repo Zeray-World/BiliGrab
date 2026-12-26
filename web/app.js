@@ -364,6 +364,7 @@
         S.detail = null;
         S.selPages = new Set();
         if (!(res.results || []).length) toast('没有搜索到相关视频');
+        switchPage('home');
         renderHome();
       } else {
         S.detail = res.detail;
@@ -376,6 +377,7 @@
         S.opts.bitrate = String(S.cfg.mp3_bitrate || '320');
         S.history = res.history || S.history;
         $('#url-input').value = res.detail.bvid;
+        switchPage('home');
         renderHome();
       }
     } catch (err) {
@@ -385,26 +387,34 @@
     }
   }
 
+  let submitting = false;
+
   async function startDownload(coverOnly) {
     const d = S.detail;
     if (!d) { toast('请先解析视频'); return; }
+    if (submitting) return;
     const pages = coverOnly ? [d.pages[0]] : d.pages.filter((p) => S.selPages.has(p.page));
     if (!pages.length) { toast('请至少选择一个分P'); return; }
     const want = coverOnly
       ? { video: false, audio: false, danmaku: false, cover: true }
       : { video: !!S.opts.video, audio: !!S.opts.audio, danmaku: !!S.opts.danmaku, cover: !!S.opts.cover };
     if (!want.video && !want.audio && !want.danmaku && !want.cover) { toast('请至少勾选一种下载内容'); return; }
-    const res = await S.api.start_download({
-      bvid: d.bvid, title: d.title, uploader: d.uploader, pic: d.pic,
-      quality: S.opts.quality, bitrate: S.opts.bitrate,
-      want_video: want.video, want_audio: want.audio, want_danmaku: want.danmaku, want_cover: want.cover,
-      pages: pages.map((p) => ({ page: p.page, cid: p.cid, part: p.part, duration: p.duration })),
-      total_pages: d.pages.length,
-    });
-    if (!res.ok) { toast(res.error || '创建任务失败', 'error'); return; }
-    toast('已创建 ' + res.added + ' 个下载任务');
-    const hint = $('#home-hint');
-    if (hint) hint.innerHTML = '创建成功，<a class="link-btn" id="hint-go">点击查看</a>';
+    submitting = true;
+    try {
+      const res = await S.api.start_download({
+        bvid: d.bvid, title: d.title, uploader: d.uploader, pic: d.pic,
+        quality: S.opts.quality, bitrate: S.opts.bitrate,
+        want_video: want.video, want_audio: want.audio, want_danmaku: want.danmaku, want_cover: want.cover,
+        pages: pages.map((p) => ({ page: p.page, cid: p.cid, part: p.part, duration: p.duration })),
+        total_pages: d.pages.length,
+      });
+      if (!res.ok) { toast(res.error || '创建任务失败', 'error'); return; }
+      toast('已创建 ' + res.added + ' 个下载任务');
+      const hint = $('#home-hint');
+      if (hint) hint.innerHTML = '创建成功，<a class="link-btn" id="hint-go">点击查看</a>';
+    } finally {
+      submitting = false;
+    }
   }
 
   /* ---------- 下载管理 ---------- */

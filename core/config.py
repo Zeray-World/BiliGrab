@@ -49,7 +49,16 @@ def load():
     with _lock:
         if _cache is None:
             data = dict(DEFAULTS)
-            data.update(_read_json(CONFIG_FILE, {}))
+            loaded = _read_json(CONFIG_FILE, {})
+            if isinstance(loaded, dict):
+                data.update(loaded)
+            if not isinstance(data.get("download_dir"), str):
+                data["download_dir"] = DEFAULTS["download_dir"]
+            try:
+                mc = int(data.get("max_concurrent"))
+            except (TypeError, ValueError):
+                mc = DEFAULTS["max_concurrent"]
+            data["max_concurrent"] = max(1, min(8, mc))
             if not isinstance(data.get("cookies"), dict):
                 data["cookies"] = {}
             if not isinstance(data.get("user"), dict):

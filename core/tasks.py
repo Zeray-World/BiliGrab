@@ -220,9 +220,10 @@ class TaskManager:
         item = task.to_dict()
         for k in ("speed", "eta", "phase", "error"):
             item.pop(k, None)
-        items = [x for x in config.get_done() if x.get("id") != task.id]
-        items.insert(0, item)
-        config.save_done(items)
+        with self.lock:
+            items = [x for x in config.get_done() if x.get("id") != task.id]
+            items.insert(0, item)
+            config.save_done(items)
 
     # ---------- 创建 ----------
     def add(self, task):
@@ -235,6 +236,8 @@ class TaskManager:
         return task
 
     def add_download(self, payload):
+        if not isinstance(payload, dict):
+            raise ValueError("下载参数必须是字典")
         bvid = payload.get("bvid") or ""
         title = payload.get("title") or bvid
         uploader = payload.get("uploader") or ""
@@ -255,8 +258,14 @@ class TaskManager:
             raise ValueError("请至少选择一个分P")
         added = 0
         for pg in pages:
+            if not isinstance(pg, dict):
+                raise ValueError("分P参数格式错误")
+            try:
+                page_num = int(pg.get("page") or 1)
+            except (TypeError, ValueError):
+                raise ValueError("分P页码必须是整数")
             common = dict(
-                bvid=bvid, page=int(pg.get("page") or 1), cid=pg.get("cid"), title=title,
+                bvid=bvid, page=page_num, cid=pg.get("cid"), title=title,
                 part=pg.get("part") or "", uploader=uploader, total_pages=total_pages,
             )
             if want_video:
@@ -295,7 +304,7 @@ class TaskManager:
 
     def _worker(self, task):
         try:
-            task.set_status("downloading")
+            task.set_status("paused" if task.paused else "downloading")
             if task.kind == "video":
                 downloader.run_video(task)
             elif task.kind == "audio":
@@ -382,7 +391,8 @@ class TaskManager:
             except ValueError:
                 pass
         if was_done:
-            config.save_done([x for x in config.get_done() if x.get("id") != tid])
+            with self.lock:
+                config.save_done([x for x in config.get_done() if x.get("id") != tid])
         self._emit({"type": "task_removed", "id": tid})
         self._pump()
         return True
