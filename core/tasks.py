@@ -48,6 +48,8 @@ class Task:
         self.paused = False
         self.cancelled = False
         self._running = False
+        self._resume_pending = False
+        self._resume_hook = None  # 由 TaskManager 注入：运行中的暂停任务需等并发空位放行
         self._cond = threading.Condition()
         self._fractions = {}
         self._streams = 1
@@ -87,22 +89,35 @@ class Task:
         if self.status in ("queued", "downloading"):
             with self._cond:
                 self.paused = True
+                self._resume_pending = False
             self.status = "paused"
             self.speed = 0
             self.notify(force=True)
 
+    def _unpause_now(self):
+        with self._cond:
+            self.paused = False
+            self._resume_pending = False
+            self._cond.notify_all()
+        self.status = "downloading" if self._running else "queued"
+        self.notify(force=True)
+
     def resume(self):
-        if self.status == "paused":
-            with self._cond:
-                self.paused = False
-                self._cond.notify_all()
-            self.status = "downloading" if self._running else "queued"
-            self.notify(force=True)
+        if self.status != "paused":
+            return
+        # 运行中的线程不能直接自行放行：交由调度器按并发上限分配名额后再解除 gate
+        if self._running and self._resume_hook is not None:
+            self._resume_hook(self)
+            return
+        self._unpause_now()
+        if self._resume_hook is not None:
+            self._resume_hook(self)
 
     def cancel(self):
         with self._cond:
             self.cancelled = True
             self.paused = False
+            self._resume_pending = False
             self._cond.notify_all()
         if not self._running and self.status in ("queued", "paused"):
             self.status = "canceled"
@@ -112,6 +127,7 @@ class Task:
         with self._cond:
             self.cancelled = False
             self.paused = False
+            self._resume_pending = False
             self._cond.notify_all()
         self.progress = 0.0
         self.speed = 0
@@ -228,6 +244,7 @@ class TaskManager:
     # ---------- 创建 ----------
     def add(self, task):
         task.set_emit(self._emit)
+        task._resume_hook = self._request_resume
         with self.lock:
             self.tasks[task.id] = task
             self.order.append(task.id)
@@ -288,9 +305,30 @@ class TaskManager:
         return added
 
     # ---------- 调度 ----------
+    def _request_resume(self, task):
+        """处理继续请求：运行中的线程先登记等待名额，未运行的排队任务直接回到 queued。"""
+        with self.lock:
+            if task.cancelled or task.status != "paused":
+                return
+            if task._running and task.id in self.running:
+                task._resume_pending = True
+            else:
+                task._unpause_now()
+        self._pump()
+
     def _pump(self):
         with self.lock:
-            active = sum(1 for t in self.running.values() if not t.paused)
+            active = sum(1 for t in self.running.values()
+                         if not t.paused and not t.cancelled)
+            # 优先把并发空位分给已在运行、正等待恢复的原任务；名额不够前保持 paused=True
+            for tid in list(self.order):
+                if active >= self.max_concurrent:
+                    break
+                t = self.running.get(tid)
+                if (t is not None and t.paused and t._resume_pending
+                        and not t.cancelled):
+                    t._unpause_now()
+                    active += 1
             for tid in list(self.order):
                 if active >= self.max_concurrent:
                     break
@@ -315,6 +353,8 @@ class TaskManager:
                 downloader.run_cover(task)
             if task.cancelled:
                 raise DownloadCancelled("用户取消")
+            # 下载函数返回后若恰逢暂停，也必须停在 paused，绝不带着 paused=True 进入 done
+            task.gate()
             task.progress = 100.0
             task.speed = 0
             task.eta = None
@@ -359,23 +399,24 @@ class TaskManager:
             return [self.tasks[i].to_dict() for i in self.order if i in self.tasks]
 
     def action(self, tid, action):
-        t = self.tasks.get(tid)
-        if not t:
-            return False
-        if action == "pause":
-            t.pause()
-        elif action == "resume":
-            t.resume()
-            self._pump()
-        elif action == "cancel":
-            t.cancel()
-        elif action == "retry":
-            if t.status in ("error", "canceled"):
-                t.reset_for_retry()
+        with self.lock:
+            t = self.tasks.get(tid)
+            if not t:
+                return False
+            if action == "pause":
+                t.pause()
+            elif action == "resume":
+                t.resume()
                 self._pump()
-        elif action == "remove":
-            return self.remove(tid)
-        return True
+            elif action == "cancel":
+                t.cancel()
+            elif action == "retry":
+                if t.status in ("error", "canceled"):
+                    t.reset_for_retry()
+                    self._pump()
+            elif action == "remove":
+                return self.remove(tid)
+            return True
 
     def remove(self, tid):
         with self.lock:
@@ -411,6 +452,7 @@ class TaskManager:
                 t = self.tasks.get(tid)
                 if t and t.status in ("queued", "downloading"):
                     t.pause()
+            self._pump()
         elif action == "clear_done":
             for tid in ids:
                 t = self.tasks.get(tid)

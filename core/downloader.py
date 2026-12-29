@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """yt-dlp 下载封装：视频 / MP3 / 弹幕 XML / 封面。"""
+import hashlib
 import re
 import shutil
 from pathlib import Path
@@ -78,6 +79,14 @@ def _page_url(bvid, page, total_pages):
 
 def _suffix(task):
     return " - P%d" % task.page if task.total_pages > 1 else ""
+
+
+def _asset_tag(task, *extra):
+    """按完整视频/分P/标题等身份计算短指纹，避免 sanitize 截断后不同任务撞名。"""
+    parts = [getattr(task, "bvid", ""), getattr(task, "id", ""), getattr(task, "title", "")]
+    parts.extend(extra)
+    raw = "|".join(str(p or "") for p in parts)
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:8]
 
 
 def _final_path(ydl, info):
@@ -167,11 +176,17 @@ def run_audio(task):
 
 def run_danmaku(task, bili_client):
     data = bili_client.danmaku(task.cid)
-    task.check_cancel()
+    # 请求等待期间若被暂停，必须在此阻塞，恢复后才允许写盘；取消则由 gate 抛出
+    task.gate()
     d = config.download_dir()
-    path = d / ("%s%s.xml" % (sanitize(task.title), _suffix(task)))
+    name = "%s - %s%s_%s.xml" % (
+        sanitize(task.title), getattr(task, "bvid", ""), _suffix(task),
+        _asset_tag(task, getattr(task, "page", 1), getattr(task, "cid", "")),
+    )
+    path = d / name
     task.progress = 50.0
     task.notify(force=True)
+    task.gate()
     path.write_bytes(data)
     task.total = len(data)
     task.downloaded = len(data)
@@ -180,7 +195,10 @@ def run_danmaku(task, bili_client):
 
 def run_cover(task):
     d = config.download_dir()
-    path = d / ("%s - 封面.jpg" % sanitize(task.title))
+    name = "%s - %s - 封面_%s.jpg" % (
+        sanitize(task.title), getattr(task, "bvid", ""), _asset_tag(task, getattr(task, "pic", "")),
+    )
+    path = d / name
     r = requests.get(
         task.pic,
         headers={"User-Agent": UA, "Referer": "https://www.bilibili.com/"},
@@ -191,9 +209,10 @@ def run_cover(task):
     total = int(r.headers.get("content-length") or 0)
     got = 0
     task.total = total
+    task.gate()
     with open(path, "wb") as f:
         for chunk in r.iter_content(64 * 1024):
-            task.check_cancel()
+            task.gate()
             if not chunk:
                 continue
             f.write(chunk)
@@ -202,4 +221,5 @@ def run_cover(task):
             if total:
                 task.progress = min(99.0, got * 100.0 / total)
             task.notify()
+    task.gate()
     task.filepath = str(path)
