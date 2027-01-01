@@ -405,6 +405,7 @@ class TaskManager:
                 return False
             if action == "pause":
                 t.pause()
+                self._pump()
             elif action == "resume":
                 t.resume()
                 self._pump()

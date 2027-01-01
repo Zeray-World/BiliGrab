@@ -493,10 +493,22 @@
     const pct = Math.max(0, Math.min(100, Number(t.progress) || 0));
     const st = $('.t-status', row);
     if (st) { st.textContent = statusText(t); st.className = 't-status ' + t.status; }
+    if (t.status === 'downloading' || t.status === 'paused') {
+      const sub = $('.task-sub', row);
+      if (sub) {
+        for (const cls of ['t-pct', 't-speed', 't-eta', 't-size']) {
+          if (!sub.querySelector('.' + cls)) {
+            const el = document.createElement('span');
+            el.className = cls;
+            sub.appendChild(el);
+          }
+        }
+      }
+    }
     const p = $('.t-pct', row); if (p) p.textContent = pct.toFixed(1) + '%';
     const sp = $('.t-speed', row); if (sp) sp.textContent = fmtSpeed(t.speed);
     const et = $('.t-eta', row); if (et) et.textContent = t.eta != null ? '剩余 ' + fmtEta(t.eta) : '';
-    const sz = $('.t-size', row); if (sz && t.total) sz.textContent = fmtBytes(t.downloaded) + ' / ' + fmtBytes(t.total);
+    const sz = $('.t-size', row); if (sz) sz.textContent = t.total ? fmtBytes(t.downloaded) + ' / ' + fmtBytes(t.total) : '';
     const bar = $('.bar-inner', row); if (bar) bar.style.width = pct + '%';
   }
 
